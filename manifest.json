@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Gemini Enterprise Auto-Select Latest Model",
+  "version": "1.0.0",
+  "description": "Automatically switches Gemini Enterprise from Auto to the latest flagship model.",
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "action": {
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://vertexaisearch.cloud.google.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}
