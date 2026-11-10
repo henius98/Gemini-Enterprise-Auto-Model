@@ -21,7 +21,7 @@
     constructor(pickPosition = PICK_POSITION) {
       this.pickPosition = pickPosition;
       this.isSwitching = false;
-      this.loggedCurrentModel = false;
+      this.lastReportedModel = null;
       this.cachedAutoBtn = null;
     }
 
@@ -109,19 +109,19 @@
       const isAutoText = /\bAuto\b/i.test(rawText);
 
       if (!isAutoText) {
-        if (!this.loggedCurrentModel) {
-          const cleanText = rawText
-            .replace(/(keyboard_arrow_down|expand_more|arrow_drop_down)/gi, "")
-            .trim();
+        const cleanText = rawText
+          .replace(/(keyboard_arrow_down|expand_more|arrow_drop_down)/gi, "")
+          .trim();
+        if (this.lastReportedModel !== cleanText) {
           console.debug(
             `[Gemini Auto Model] Model already set to: "${cleanText}" (no switch needed)`
           );
-          this.loggedCurrentModel = true;
+          this.lastReportedModel = cleanText;
         }
         return;
       }
 
-      this.loggedCurrentModel = false;
+      this.lastReportedModel = null;
       console.debug(
         "[Gemini Auto Model] Detected Auto model selector button, initiating switch..."
       );
@@ -131,6 +131,9 @@
         const rootNode = autoBtn.getRootNode?.();
         const modelMenu =
           rootNode?.querySelector?.(
+            "md-menu.model-selector-menu, md-menu#model-selector-menu"
+          ) ||
+          rootNode?.querySelector?.("ucs-model-selector")?.shadowRoot?.querySelector(
             "md-menu.model-selector-menu, md-menu#model-selector-menu"
           ) ||
           DomAdapter.find(
@@ -167,8 +170,28 @@
                 if (modelMenu?.open) {
                   DomAdapter.closeMenu(modelMenu);
                 }
-                this.isSwitching = false;
-              }, 300);
+              }, 150);
+
+              const switchStart = Date.now();
+              const checkDone = setInterval(() => {
+                const currentText = autoBtn.textContent || "";
+                const stillAuto = /\bAuto\b/i.test(currentText);
+                if (!stillAuto || !autoBtn.isConnected || Date.now() - switchStart >= 2500) {
+                  clearInterval(checkDone);
+                  this.isSwitching = false;
+                  if (!stillAuto) {
+                    const clean = currentText
+                      .replace(/(keyboard_arrow_down|expand_more|arrow_drop_down)/gi, "")
+                      .trim();
+                    if (this.lastReportedModel !== clean) {
+                      console.debug(
+                        `[Gemini Auto Model] Model already set to: "${clean}" (no switch needed)`
+                      );
+                      this.lastReportedModel = clean;
+                    }
+                  }
+                }
+              }, 50);
             } else if (retries >= 30) {
               clearInterval(pollMenu);
               console.warn(
@@ -487,9 +510,10 @@
     onLocationChange() {
       const currentCid = this.extractCurrentCid();
       const previousCid = this.lastKnownCid;
+      const cidChanged = currentCid !== previousCid;
       this.lastKnownCid = currentCid;
 
-      if (currentCid) {
+      if (currentCid && cidChanged) {
         const isClickedFromSidebar = this.lastClickedSidebarCid === currentCid;
         const isAlreadyTemp = this.getTabCids().includes(currentCid);
 
@@ -497,6 +521,7 @@
           if (isClickedFromSidebar) {
             // User opened an existing history chat from sidebar — DO NOT mark as temp!
             console.debug(`[Gemini Temp Chat] Opened existing history chat: ${currentCid} (not temp)`);
+            this.lastClickedSidebarCid = null;
           } else if (this.isTempModeEnabled() && (!previousCid || this.isPromptSubmitted)) {
             // Transitioned from New Chat into a new conversation while temp mode is enabled -> new temp chat!
             this.addTabCid(currentCid);
@@ -714,6 +739,9 @@
     async checkPendingCleanups() {
       if (this.isCleaningUp || this.isDeletingBatch) return;
       if (PageLifecycle && !PageLifecycle.isContextValid()) return;
+      const now = Date.now();
+      if (now - (this.lastCleanupCheck || 0) < 15000) return;
+      this.lastCleanupCheck = now;
       this.isCleaningUp = true;
       try {
         const newChatBtn = this.findNewChatButton();
@@ -1113,7 +1141,6 @@
       }
       this.onLocationChange();
       this.checkPendingCleanups();
-      this.syncUI();
     }
   }
 

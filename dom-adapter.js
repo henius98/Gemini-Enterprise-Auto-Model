@@ -18,18 +18,24 @@
   /**
    * Recursively searches through standard DOM and open Shadow DOM roots.
    */
-  function findInShadowDom(predicate, root = document.body, results = []) {
-    if (!root) return results;
+  function findInShadowDom(predicate, root = document.body, { all = false } = {}, results = []) {
+    if (!root) return all ? results : null;
 
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
     let node = walker.nextNode(); // Start at the first actual Element, skipping the root/ShadowRoot
 
     while (node) {
-      if (predicate(node)) results.push(node);
-      if (node.shadowRoot) findInShadowDom(predicate, node.shadowRoot, results);
+      if (predicate(node)) {
+        if (!all) return node;
+        results.push(node);
+      }
+      if (node.shadowRoot) {
+        const sub = findInShadowDom(predicate, node.shadowRoot, { all }, results);
+        if (!all && sub) return sub;
+      }
       node = walker.nextNode();
     }
-    return results;
+    return all ? results : null;
   }
 
   /**
@@ -63,14 +69,30 @@
       if (!el) return;
       el.focus?.();
 
-      // Direct activation avoids invalid scale(Infinity) keyframes from Material Web ripple calculations without manual ripple disabling
-      const inner = el.shadowRoot?.querySelector(
-        "button, [role='menuitem'], #item"
-      );
-      if (inner && inner !== el) {
-        inner.click();
-      } else {
-        el.click();
+      // Direct activation and temporary ripple disabling avoid invalid scale(Infinity) keyframes from Material Web ripple calculations
+      const ripple = el.shadowRoot?.querySelector("md-ripple");
+      const wasDisabled = ripple?.disabled;
+      if (ripple && !wasDisabled) {
+        ripple.disabled = true;
+      }
+
+      try {
+        const inner = el.shadowRoot?.querySelector(
+          "button, [role='menuitem'], #item"
+        );
+        if (inner && inner !== el) {
+          inner.click();
+        } else {
+          el.click();
+        }
+      } finally {
+        if (ripple && !wasDisabled) {
+          setTimeout(() => {
+            try {
+              ripple.disabled = false;
+            } catch {}
+          }, 100);
+        }
       }
     }
   };
@@ -89,8 +111,7 @@
         return visibleOnly ? isVisible(node) : true;
       };
 
-      const matches = findInShadowDom(wrappedPredicate, root);
-      return all ? matches : matches[0] || null;
+      return findInShadowDom(wrappedPredicate, root, { all });
     }
 
     /**
