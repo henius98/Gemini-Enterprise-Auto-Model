@@ -39,33 +39,38 @@
   }
 
   /**
-   * Adapter module encapsulating Lit Material Web Component DOM interactions.
+   * Deep DOM Adapter module.
+   * Hides recursive tree walking, shadow boundaries, visibility checks, and retry polling.
    */
-  const LitMenuAdapter = {
-    // Open model menu: prefer direct md-menu.show() if attached/present, else triggerClick
-    open(menu, anchorBtn) {
-      if (menu) {
-        if (typeof menu.show === "function") {
-          menu.show();
-          return;
-        }
-        menu.open = true;
-        return;
-      }
-      this.click(anchorBtn);
-    },
+  class DomAdapter {
+    /**
+     * Finds elements matching predicate across standard and open shadow DOM roots.
+     */
+    static find(predicate, root = document.body, { all = false, visibleOnly = true } = {}) {
+      const wrappedPredicate = (node) => {
+        if (!predicate(node)) return false;
+        return visibleOnly ? isVisible(node) : true;
+      };
 
-    close(menu) {
-      if (menu) {
-        if (typeof menu.close === "function") {
-          menu.close();
-        } else {
-          menu.open = false;
-        }
-      }
-    },
+      return findInShadowDom(wrappedPredicate, root, { all });
+    }
 
-    click(el) {
+    /**
+     * Walks up ancestor elements across Shadow DOM boundaries until predicate matches.
+     */
+    static closestAcrossShadow(startNode, predicate) {
+      let cur = startNode;
+      while (cur && cur !== document.body && cur !== document) {
+        if (predicate(cur)) return cur;
+        cur = cur.parentElement || (cur.getRootNode?.()?.host || null);
+      }
+      return null;
+    }
+
+    /**
+     * Activates an element safely, handling shadowRoot inner buttons and menus.
+     */
+    static click(el) {
       if (!el) return;
       el.focus?.();
 
@@ -95,44 +100,33 @@
         }
       }
     }
-  };
-
-  /**
-   * Deep DOM Adapter module.
-   * Hides recursive tree walking, shadow boundaries, visibility checks, and retry polling.
-   */
-  class DomAdapter {
-    /**
-     * Finds elements matching predicate across standard and open shadow DOM roots.
-     */
-    static find(predicate, root = document.body, { all = false, visibleOnly = true } = {}) {
-      const wrappedPredicate = (node) => {
-        if (!predicate(node)) return false;
-        return visibleOnly ? isVisible(node) : true;
-      };
-
-      return findInShadowDom(wrappedPredicate, root, { all });
-    }
-
-    /**
-     * Activates an element safely, handling shadowRoot inner buttons and menus.
-     */
-    static click(el) {
-      LitMenuAdapter.click(el);
-    }
 
     /**
      * Opens a Lit menu or activates its anchor.
      */
+    // Open model menu: prefer direct md-menu.show() if attached/present, else triggerClick
     static openMenu(menu, anchorBtn) {
-      LitMenuAdapter.open(menu, anchorBtn);
+      if (menu) {
+        if (typeof menu.show === "function") {
+          menu.show();
+          return;
+        }
+        menu.open = true;
+        return;
+      }
+      this.click(anchorBtn);
     }
 
     /**
-     * Closes a Lit menu.
+     * Closes a Lit menu if it is open.
      */
     static closeMenu(menu) {
-      LitMenuAdapter.close(menu);
+      if (!menu || menu.open === false) return;
+      if (typeof menu.close === "function") {
+        menu.close();
+      } else {
+        menu.open = false;
+      }
     }
 
     /**

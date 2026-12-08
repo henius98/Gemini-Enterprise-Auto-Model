@@ -30,6 +30,16 @@
     }
 
     /**
+     * Checks whether an error indicates extension context invalidation.
+     */
+    isContextInvalidError(err) {
+      return (
+        !this.isContextValid() ||
+        (!!err && /extension context invalidated/i.test(err?.message || String(err)))
+      );
+    }
+
+    /**
      * Stops observers and intervals when extension context invalidates.
      */
     teardown() {
@@ -100,10 +110,7 @@
         try {
           listener();
         } catch (err) {
-          const isContextInvalid =
-            !this.isContextValid() ||
-            (err && typeof err === "object" && /extension context invalidated/i.test(err.message || String(err)));
-          if (isContextInvalid) {
+          if (this.isContextInvalidError(err)) {
             this.teardown();
             return;
           }
@@ -123,7 +130,7 @@
         try {
           listener();
         } catch (err) {
-          if (!this.isContextValid() || /extension context invalidated/i.test(err?.message || "")) {
+          if (this.isContextInvalidError(err)) {
             this.teardown();
             return;
           }
@@ -132,31 +139,9 @@
       }
     }
 
-    setupHistoryProxy() {
-      const trigger = () => {
-        window.dispatchEvent(new Event("gemini_locationchange"));
-      };
-
-      const origPush = history.pushState;
-      history.pushState = function (...args) {
-        const res = origPush.apply(this, args);
-        trigger();
-        return res;
-      };
-
-      const origReplace = history.replaceState;
-      history.replaceState = function (...args) {
-        const res = origReplace.apply(this, args);
-        trigger();
-        return res;
-      };
-    }
-
     start() {
       if (this.isStarted || this.isTornDown) return;
       this.isStarted = true;
-
-      this.setupHistoryProxy();
 
       const emitDebounced = () => {
         if (this.isTornDown) return;
@@ -194,11 +179,9 @@
 
       addWindowListener("popstate", onNavStateChange);
       addWindowListener("hashchange", onNavStateChange);
-      addWindowListener("gemini_locationchange", onNavStateChange);
 
       const onPageUnload = () => this.notifyUnload();
       addWindowListener("pagehide", onPageUnload);
-      addWindowListener("beforeunload", onPageUnload);
 
       // Initial switch attempt on load
       setTimeout(() => this.notifyStateChange(), 300);
@@ -207,13 +190,13 @@
 
   // Catch unhandled extension context invalidation errors to suppress console spam
   window.addEventListener("error", (event) => {
-    if (event.error?.message?.includes("Extension context invalidated")) {
+    if (event.error && /extension context invalidated/i.test(event.error?.message || String(event.error))) {
       event.preventDefault?.();
       window.PageLifecycle?.teardown();
     }
   });
   window.addEventListener("unhandledrejection", (event) => {
-    if (event.reason?.message?.includes("Extension context invalidated")) {
+    if (event.reason && /extension context invalidated/i.test(event.reason?.message || String(event.reason))) {
       event.preventDefault?.();
       window.PageLifecycle?.teardown();
     }

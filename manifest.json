@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Gemini Enterprise Auto-Select Latest Model",
   "version": "1.1.0",
-  "description": "Automatically switches Gemini Enterprise from Auto to the latest flagship model, and adds Temporary Chat mode.",
+  "description": "Automatically switches Gemini Enterprise from Auto to the latest flagship model, adds Temporary Chat mode for Gemini Enterprise, and keeps Temporary Chat sticky per tab on public Gemini.",
   "icons": {
     "16": "icon16.png",
     "48": "icon48.png",
@@ -22,6 +22,14 @@
       ],
       "css": ["styles.css"],
       "js": ["dom-adapter.js", "page-lifecycle.js", "content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://gemini.google.com/*"
+      ],
+      "js": ["page-lifecycle.js", "gemini-public.js"],
       "run_at": "document_idle",
       "all_frames": false
     }
