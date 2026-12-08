@@ -715,6 +715,37 @@ test("TempChatController.deleteConversation: defers deletion when sidebar is exp
   ctrl.destroy();
 });
 
+test("TempChatController: clicking native New chat switches back to normal chat mode while preserving prior temp CIDs", () => {
+  const h = createEnterpriseHarness({ pathname: "/home" });
+  const selector = new h.ModelSelector("first");
+  const store = new h.SessionStore({ sessionStorageRef: h.sessionStorage, localStorageRef: h.localStorage });
+  const ctrl = new h.TempChatController(selector, store);
+
+  const navPanel = createMockElement("DIV", { className: "nav-panel" });
+  const newChatBtn = createMockElement("BUTTON", { id: "native-new-chat", textContent: "New chat" });
+  const labelSpan = createMockElement("SPAN", { textContent: "New chat" });
+  newChatBtn.appendChild(labelSpan);
+  navPanel.appendChild(newChatBtn);
+  h.document.body.appendChild(navPanel);
+
+  // Programmatic click via startSidebarTempChat must keep temp mode ON
+  newChatBtn.onclick = () => {
+    h.document.dispatch("click", { target: labelSpan, isTrusted: false });
+  };
+  ctrl.startSidebarTempChat();
+  assert.equal(store.isTempModeEnabled(), true);
+
+  // Record an existing temp chat from earlier in this tab
+  store.addTabCid("temp-prev-1");
+
+  // Real user click on native "New chat" must turn temp mode OFF while keeping prior temp CIDs for cleanup
+  h.document.dispatch("click", { target: labelSpan, isTrusted: true });
+  assert.equal(store.isTempModeEnabled(), false);
+  assert.deepEqual(Array.from(store.getTabCids()), ["temp-prev-1"]);
+
+  ctrl.destroy();
+});
+
 test("TempChatController.syncBanner crosses Shadow DOM to place banner above form on custom agent page", () => {
   const h = createEnterpriseHarness();
   const origCreateElement = h.document.createElement.bind(h.document);

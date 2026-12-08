@@ -396,6 +396,7 @@
       this.isDeletingBatch = false;
       this.isSyncingBanner = false;
       this.isPromptSubmitted = false;
+      this.isProgrammaticNewChatClick = false;
       this.promptSubmitTimer = null;
       this.lastClickedSidebarCid = null;
       this.lastKnownCid = this.extractCurrentCid();
@@ -532,6 +533,28 @@
         },
         true
       );
+
+      // 3. Detect user clicks on native "New chat" button to switch back to normal chat mode
+      addDocListener(
+        "click",
+        (e) => {
+          if (e.isTrusted === false || this.isProgrammaticNewChatClick) return;
+          if (!this.store.isTempModeEnabled()) return;
+
+          const target = e.composedPath ? e.composedPath()[0] : e.target;
+          const newChatBtn = DomAdapter.closestAcrossShadow(
+            target,
+            (el) => el === this.cachedNewChatBtn || this.isNewChatButton(el)
+          );
+          if (!newChatBtn) return;
+
+          console.debug("[Gemini Temp Chat] User clicked New chat — switching back to normal chat mode.");
+          this.store.setTempModeEnabled(false);
+          this.isPromptSubmitted = false;
+          this.syncUI();
+        },
+        true
+      );
     }
 
     onLocationChange() {
@@ -561,26 +584,40 @@
       this.syncUI();
     }
 
+    isNewChatButton(el) {
+      if (!el || typeof el.tagName !== "string") return false;
+      if (el.id === "gemini-temp-sidebar-btn") return false;
+
+      const aria = (el.getAttribute?.("aria-label") || "").toLowerCase();
+      const dataAria = (el.getAttribute?.("data-aria-label") || "").toLowerCase();
+      const text = (el.textContent || "")
+        .replace(/\b(edit_square|add_comment|add|edit)\b/gi, "")
+        .trim()
+        .toLowerCase();
+
+      return (
+        aria.includes("new chat") ||
+        dataAria.includes("new chat") ||
+        aria.includes("new conversation") ||
+        text === "new chat" ||
+        text === "new conversation"
+      );
+    }
+
     findNewChatButton() {
-      return DomAdapter.find((el) => {
-        if (!el || typeof el.tagName !== "string") return false;
-        if (el.id === "gemini-temp-sidebar-btn") return false;
+      return DomAdapter.find((el) => this.isNewChatButton(el));
+    }
 
-        const aria = (el.getAttribute?.("aria-label") || "").toLowerCase();
-        const dataAria = (el.getAttribute?.("data-aria-label") || "").toLowerCase();
-        const text = (el.textContent || "")
-          .replace(/\b(edit_square|add_comment|add|edit)\b/gi, "")
-          .trim()
-          .toLowerCase();
-
-        return (
-          aria.includes("new chat") ||
-          dataAria.includes("new chat") ||
-          aria.includes("new conversation") ||
-          text === "new chat" ||
-          text === "new conversation"
-        );
-      });
+    clickNewChatButton() {
+      const newChatBtn = this.getNewChatButton();
+      if (!newChatBtn) return false;
+      this.isProgrammaticNewChatClick = true;
+      try {
+        DomAdapter.click(newChatBtn);
+      } finally {
+        this.isProgrammaticNewChatClick = false;
+      }
+      return true;
     }
 
     getNewChatButton() {
@@ -1063,10 +1100,7 @@
     startSidebarTempChat() {
       console.debug("[Gemini Temp Chat] Enabling temporary chat from sidebar...");
       this.store.setTempModeEnabled(true);
-      const newChatBtn = this.getNewChatButton();
-      if (newChatBtn) {
-        DomAdapter.click(newChatBtn);
-      }
+      this.clickNewChatButton();
       this.syncUI();
     }
 
@@ -1090,10 +1124,7 @@
         const currentCid = this.extractCurrentCid();
         if (currentCid && !this.store.getTabCids().includes(currentCid)) {
           // On an existing history chat -> switch to New chat so history is never converted
-          const newChatBtn = this.getNewChatButton();
-          if (newChatBtn) {
-            DomAdapter.click(newChatBtn);
-          }
+          this.clickNewChatButton();
         }
         this.syncUI();
       }
@@ -1107,9 +1138,7 @@
         this.store.setTempModeEnabled(false);
         this.syncUI();
 
-        const newChatBtn = this.getNewChatButton();
-        if (newChatBtn) {
-          DomAdapter.click(newChatBtn);
+        if (this.clickNewChatButton()) {
           await new Promise((r) => setTimeout(r, 350));
         }
 
