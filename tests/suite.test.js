@@ -362,3 +362,95 @@ test("TempChatController session persistence and location change tracking", asyn
   const restored = JSON.parse(mockSessionStorage.getItem("gemini_temp_tab_cids"));
   assert.deepEqual(restored, cids);
 });
+
+test("TempChatController.syncBanner crosses Shadow DOM to place banner above form on custom agent page", async () => {
+  const env = setupGlobalEnv();
+  env.document.documentElement.appendChild(env.document.body);
+  env.document.createElement = (tag) => {
+    const el = createMockElement(tag);
+    el.addEventListener = () => {};
+    el.remove = () => {};
+    const origQuerySelector = el.querySelector.bind(el);
+    el.querySelector = (sel) => {
+      if (sel === "#gemini-temp-chat-end-btn") return { addEventListener() {} };
+      return origQuerySelector(sel);
+    };
+    return el;
+  };
+
+  let stateChangeCb = null;
+  const teardownFns = [];
+  env.window.PageLifecycle = {
+    isContextValid: () => true,
+    onStateChange: (fn) => { stateChangeCb = fn; },
+    onUnload: () => {},
+    onTeardown: (fn) => { teardownFns.push(fn); },
+    addCleanup: (fn) => { teardownFns.push(fn); },
+    start: () => {}
+  };
+
+  globalThis.document = env.document;
+  globalThis.window = env.window;
+  globalThis.sessionStorage = env.sessionStorage;
+  globalThis.localStorage = env.localStorage;
+  globalThis.NodeFilter = env.NodeFilter;
+  globalThis.chrome = env.chrome;
+
+  // Build custom agent Shadow DOM tree (no model-selector button):
+  // UCS-SEARCH-BAR -> #shadow -> DIV.main -> FORM.omnibar -> UCS-PROSEMIRROR-EDITOR -> #shadow -> DIV.editor-resize-container -> DIV -> DIV.ProseMirror[contenteditable="true"]
+  const searchBar = createMockElement("UCS-SEARCH-BAR");
+  const searchBarShadow = searchBar.attachShadow();
+  const mainDiv = createMockElement("DIV", { className: "main chat-mode omnibar is-empty" });
+  searchBarShadow.appendChild(mainDiv);
+  mainDiv.parentElement = null; // Real ShadowRoot direct child has parentElement === null
+
+  const form = createMockElement("FORM", { className: "omnibar" });
+  let insertedPosition = null;
+  let insertedBanner = null;
+  form.insertAdjacentElement = (pos, el) => {
+    insertedPosition = pos;
+    insertedBanner = el;
+    const idx = mainDiv.children.indexOf(form);
+    if (pos === "beforebegin" && idx >= 0) {
+      el.parentNode = mainDiv;
+      el.parentElement = mainDiv;
+      mainDiv.children.splice(idx, 0, el);
+    }
+    return el;
+  };
+  mainDiv.appendChild(form);
+
+  const editorHost = createMockElement("UCS-PROSEMIRROR-EDITOR", { id: "agent-search-prosemirror-editor" });
+  form.appendChild(editorHost);
+  const editorShadow = editorHost.attachShadow();
+  const resizeContainer = createMockElement("DIV", { className: "editor-resize-container" });
+  editorShadow.appendChild(resizeContainer);
+  resizeContainer.parentElement = null; // Real ShadowRoot direct child has parentElement === null
+
+  const innerWrap = createMockElement("DIV");
+  resizeContainer.appendChild(innerWrap);
+  const proseMirror = createMockElement("DIV", {
+    className: "ProseMirror",
+    attrs: { contenteditable: "true" }
+  });
+  proseMirror.closest = () => null; // Native closest() stops at ShadowRoot boundary
+  innerWrap.appendChild(proseMirror);
+
+  env.document.body.appendChild(searchBar);
+  env.sessionStorage.setItem("gemini_temp_mode_enabled", "true");
+
+  const fs = await import("node:fs");
+  eval(fs.readFileSync(new URL("../dom-adapter.js", import.meta.url), "utf8"));
+  eval(fs.readFileSync(new URL("../content.js", import.meta.url), "utf8"));
+
+  assert.ok(stateChangeCb, "PageLifecycle.onStateChange registered");
+  stateChangeCb();
+
+  assert.equal(insertedPosition, "beforebegin", "Banner inserted before the form");
+  assert.equal(insertedBanner?.id, "gemini-temp-chat-banner", "Temp chat banner created");
+  assert.equal(mainDiv.children[0], insertedBanner, "Banner is sibling before FORM inside DIV.main");
+  assert.equal(mainDiv.children[1], form, "FORM remains right after banner");
+  assert.equal(innerWrap.children.length, 1, "No banner injected inside ProseMirror shadow container");
+
+  teardownFns.forEach((fn) => fn());
+});

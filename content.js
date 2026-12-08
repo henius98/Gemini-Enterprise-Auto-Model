@@ -795,21 +795,32 @@
     }
 
     findPromptContainer() {
-      const autoBtn = this.modelSelector.findAutoTriggerButton();
-      if (autoBtn) {
-        let cur = autoBtn;
+      const isPromptContainer = (el) =>
+        el.tagName === "FORM" ||
+        el.classList?.contains("chat-bar") ||
+        el.classList?.contains("input-area") ||
+        el.classList?.contains("prompt-container") ||
+        el.classList?.contains("chat-box") ||
+        el.classList?.contains("prompt-box");
+
+      const findAncestor = (start, predicate) => {
+        let cur = start;
         while (cur && cur !== document.body && cur !== document) {
-          if (
-            cur.classList?.contains("chat-bar") ||
-            cur.classList?.contains("input-area") ||
-            cur.classList?.contains("prompt-container") ||
-            cur.tagName === "FORM" ||
-            (cur.querySelector && cur.querySelector("textarea, [contenteditable='true']"))
-          ) {
-            return cur;
-          }
+          if (predicate(cur)) return cur;
           cur = cur.parentElement || (cur.getRootNode?.()?.host || null);
         }
+        return null;
+      };
+
+      const autoBtn = this.modelSelector.findAutoTriggerButton();
+      if (autoBtn) {
+        const match = findAncestor(
+          autoBtn,
+          (el) =>
+            isPromptContainer(el) ||
+            (el.querySelector && el.querySelector("textarea, [contenteditable='true']"))
+        );
+        if (match) return match;
       }
 
       const input = DomAdapter.find((el) => {
@@ -818,7 +829,7 @@
         );
       });
       if (input) {
-        return input.closest("form, .input-area, .chat-box, .prompt-box") || input.parentElement;
+        return findAncestor(input, isPromptContainer) || input.parentElement;
       }
       return null;
     }
