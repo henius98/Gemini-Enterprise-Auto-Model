@@ -846,15 +846,20 @@
     }
 
     findPromptContainer() {
+      const isPromptContainer = (el) =>
+        el.tagName === "FORM" ||
+        el.classList?.contains("chat-bar") ||
+        el.classList?.contains("input-area") ||
+        el.classList?.contains("prompt-container") ||
+        el.classList?.contains("chat-box") ||
+        el.classList?.contains("prompt-box");
+
       const autoBtn = this.modelSelector.getAutoTriggerButton();
       if (autoBtn) {
         const container = DomAdapter.closestAcrossShadow(
           autoBtn,
           (cur) =>
-            cur.classList?.contains("chat-bar") ||
-            cur.classList?.contains("input-area") ||
-            cur.classList?.contains("prompt-container") ||
-            cur.tagName === "FORM" ||
+            isPromptContainer(cur) ||
             Boolean(cur.querySelector && cur.querySelector("textarea, [contenteditable='true']"))
         );
         if (container) return container;
@@ -866,7 +871,7 @@
         );
       });
       if (input) {
-        return input.closest("form, .input-area, .chat-box, .prompt-box") || input.parentElement;
+        return DomAdapter.closestAcrossShadow(input, isPromptContainer) || input.parentElement;
       }
       return null;
     }

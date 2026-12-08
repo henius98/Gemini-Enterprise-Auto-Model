@@ -714,3 +714,75 @@ test("TempChatController.deleteConversation: defers deletion when sidebar is exp
 
   ctrl.destroy();
 });
+
+test("TempChatController.syncBanner crosses Shadow DOM to place banner above form on custom agent page", () => {
+  const h = createEnterpriseHarness();
+  const origCreateElement = h.document.createElement.bind(h.document);
+  h.document.createElement = (tag) => {
+    const el = origCreateElement(tag);
+    el.addEventListener = () => {};
+    el.remove = () => {};
+    const origQuerySelector = el.querySelector.bind(el);
+    el.querySelector = (sel) => {
+      if (sel === "#gemini-temp-chat-end-btn") return { addEventListener() {} };
+      return origQuerySelector(sel);
+    };
+    return el;
+  };
+  const selector = new h.ModelSelector("first");
+  const store = new h.SessionStore({ sessionStorageRef: h.sessionStorage, localStorageRef: h.localStorage });
+  const ctrl = new h.TempChatController(selector, store);
+
+  // Build custom agent Shadow DOM tree (no model-selector button):
+  // UCS-SEARCH-BAR -> #shadow -> DIV.main -> FORM.omnibar -> UCS-PROSEMIRROR-EDITOR -> #shadow -> DIV.editor-resize-container -> DIV -> DIV.ProseMirror[contenteditable="true"]
+  const searchBar = createMockElement("UCS-SEARCH-BAR");
+  const searchBarShadow = searchBar.attachShadow();
+  const mainDiv = createMockElement("DIV", { className: "main chat-mode omnibar is-empty" });
+  searchBarShadow.appendChild(mainDiv);
+  mainDiv.parentElement = null; // Real ShadowRoot direct child has parentElement === null
+
+  const form = createMockElement("FORM", { className: "omnibar" });
+  let insertedPosition = null;
+  let insertedBanner = null;
+  form.insertAdjacentElement = (pos, el) => {
+    insertedPosition = pos;
+    insertedBanner = el;
+    const idx = mainDiv.children.indexOf(form);
+    if (pos === "beforebegin" && idx >= 0) {
+      el.parentNode = mainDiv;
+      el.parentElement = mainDiv;
+      mainDiv.children.splice(idx, 0, el);
+    }
+    return el;
+  };
+  mainDiv.appendChild(form);
+
+  const editorHost = createMockElement("UCS-PROSEMIRROR-EDITOR", { id: "agent-search-prosemirror-editor" });
+  form.appendChild(editorHost);
+  const editorShadow = editorHost.attachShadow();
+  const resizeContainer = createMockElement("DIV", { className: "editor-resize-container" });
+  editorShadow.appendChild(resizeContainer);
+  resizeContainer.parentElement = null; // Real ShadowRoot direct child has parentElement === null
+
+  const innerWrap = createMockElement("DIV");
+  resizeContainer.appendChild(innerWrap);
+  const proseMirror = createMockElement("DIV", {
+    className: "ProseMirror",
+    attrs: { contenteditable: "true" }
+  });
+  proseMirror.closest = () => null; // Native closest() stops at ShadowRoot boundary
+  innerWrap.appendChild(proseMirror);
+
+  h.document.body.appendChild(searchBar);
+  store.setTempModeEnabled(true);
+
+  ctrl.syncBanner();
+
+  assert.equal(insertedPosition, "beforebegin", "Banner inserted before the form");
+  assert.equal(insertedBanner?.id, "gemini-temp-chat-banner", "Temp chat banner created");
+  assert.equal(mainDiv.children[0], insertedBanner, "Banner is sibling before FORM inside DIV.main");
+  assert.equal(mainDiv.children[1], form, "FORM remains right after banner");
+  assert.equal(innerWrap.children.length, 1, "No banner injected inside ProseMirror shadow container");
+
+  ctrl.destroy();
+});
